@@ -1,6 +1,6 @@
 "use client";
 
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { photoUrl, photoUrlWithName } from "@/lib/photos";
 import type { SharedPhoto } from "./types";
 import { ZoomableImage } from "./zoomable-image";
@@ -18,10 +18,14 @@ type Props = {
   index: number;
   onIndexChange: (index: number) => void;
   ref?: Ref<SwipeViewerHandle>;
+  // 지금 보는 사진 위에 얹을 것 (모델 화면의 댓글 핀)
+  currentOverlay?: ReactNode;
+  // 있으면 지금 보는 사진을 눌렀을 때 누른 곳(사진 안 비율 0~1)을 알려준다
+  onCurrentTap?: (x: number, y: number) => void;
 };
 
 // 큰 사진: 좌우로 밀면 한 장씩 맞춰 멈춘다 (확대한 동안은 넘어가지 않음)
-export function SwipeViewer({ photos, index, onIndexChange, ref }: Props) {
+export function SwipeViewer({ photos, index, onIndexChange, ref, currentOverlay, onCurrentTap }: Props) {
   const mainRef = useRef<HTMLDivElement>(null);
   const [zoomed, setZoomed] = useState(false);
 
@@ -73,6 +77,8 @@ export function SwipeViewer({ photos, index, onIndexChange, ref }: Props) {
               swipeable
               active={i === index}
               onZoomChange={i === index ? setZoomed : undefined}
+              overlay={i === index ? currentOverlay : undefined}
+              onImageTap={i === index ? onCurrentTap : undefined}
             />
           </div>
         );

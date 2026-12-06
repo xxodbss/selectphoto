@@ -9,6 +9,7 @@ import { FilterChips } from "./filter-chips";
 import { readLastPhoto, saveLastPhoto, useHydrated } from "./last-viewed";
 import { filterLabel, matchesFilter, type RatingFilter } from "./rating-filter";
 import type { SharedAlbum } from "./types";
+import { useComments } from "./use-comments";
 import { useRatings } from "./use-ratings";
 import { setViewMode, useViewMode } from "./view-mode";
 
@@ -17,6 +18,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
   const hydrated = useHydrated();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const ratings = useRatings(token, album);
+  const comments = useComments(token, album);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [justFinished, setJustFinished] = useState(false);
   const [pinned, setPinned] = useState<number | null>(null); // 비교할 때 위에 고정한 사진
@@ -197,6 +199,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
             index={index}
             onIndexChange={changeIndex}
             ratings={ratings}
+            comments={comments}
             keyboardEnabled={!sheetOpen && !justFinished}
             onCompare={startCompare}
           />

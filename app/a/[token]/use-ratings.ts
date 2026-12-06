@@ -26,7 +26,7 @@ const RETRY_MAX_MS = 30000;
 
 // 모델용 함수 호출 (keepalive: 창이 닫히는 순간에도 요청이 끝까지 가게)
 // 인터넷 오류·서버 오류(5xx)는 다시 시도할 수 있고, 그 밖의 거절(4xx)은 다시 보내도 같다
-async function callRpc(fn: string, body: object) {
+export async function callRpc(fn: string, body: object) {
   try {
     const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/rpc/${fn}`, {
       method: "POST",

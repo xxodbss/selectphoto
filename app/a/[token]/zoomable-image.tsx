@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- 미리 줄여 둔 사진을 그대로 쓴다 */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useImageProgress } from "./use-image-progress";
 
 // 1×1 투명 GIF: 큰 사진을 받기 전 img 자리를 비워 둘 때 쓴다
@@ -24,13 +24,31 @@ type Props = {
   // false가 되면(다른 사진으로 넘어가면) 확대를 푼다
   active?: boolean;
   onZoomChange?: (zoomed: boolean) => void;
+  // 사진 위에 얹을 것 (댓글 핀). 사진과 함께 확대·이동하고, 위치는 사진 안의 비율(%)로 잡는다
+  overlay?: ReactNode;
+  // 있으면 사진을 한 번 눌렀을 때 누른 곳을 사진 안의 비율(0~1)로 알려준다 (댓글 위치 고르기)
+  onImageTap?: (x: number, y: number) => void;
 };
 
 // 두 손가락 확대, 확대 중 한 손가락 이동, 두 번 탭 확대/원래대로
-export function ZoomableImage({ src, alt, placeholder, loading, swipeable = false, active = true, onZoomChange }: Props) {
+export function ZoomableImage({
+  src,
+  alt,
+  placeholder,
+  loading,
+  swipeable = false,
+  active = true,
+  onZoomChange,
+  overlay,
+  onImageTap,
+}: Props) {
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const placeholderRef = useRef<HTMLImageElement>(null);
+  const scaleRef = useRef(1); // 지금 배율 (핀 자리가 나중에 생겨도 맞추려고)
+  const hasOverlay = overlay !== undefined && overlay !== null;
   const onZoomChangeRef = useRef(onZoomChange);
   const resetRef = useRef<() => void>(() => {});
 
@@ -76,6 +94,15 @@ export function ZoomableImage({ src, alt, placeholder, loading, swipeable = fals
       img.style.transition = animate ? "transform 0.2s ease-out" : "none";
       img.style.transform = `translate(${t.x}px, ${t.y}px) scale(${s})`;
       box.style.touchAction = s > 1 || !swipeable ? "none" : "pan-x";
+
+      // 핀 자리도 사진과 똑같이 움직이고, 핀 크기는 그대로 두도록 배율의 역수를 넘긴다
+      scaleRef.current = s;
+      const ov = overlayRef.current;
+      if (ov) {
+        ov.style.transition = img.style.transition;
+        ov.style.transform = img.style.transform;
+        ov.style.setProperty("--inv-scale", String(1 / s));
+      }
 
       const nowZoomed = s > 1;
       if (nowZoomed !== zoomed) {
@@ -258,11 +285,89 @@ export function ZoomableImage({ src, alt, placeholder, loading, swipeable = fals
   const displaySrc = !needsLoad || done || failed ? src : undefined;
   const waiting = needsLoad && (displaySrc === undefined || loadedSrc !== displaySrc);
 
+  // 지금 화면에 보이는 사진이 그려진 칸 (상자 기준). 큰 사진을 받는 중이면 대신 보이는 썸네일 기준
+  function shownBox() {
+    const box = boxRef.current!;
+    const img = imgRef.current!;
+    const ph = placeholderRef.current;
+    if (waiting && ph && ph.naturalWidth) {
+      // 썸네일은 상자를 꽉 채우고 object-contain으로 그려지므로, 실제 사진 칸을 비율로 계산
+      const k = Math.min(box.clientWidth / ph.naturalWidth, box.clientHeight / ph.naturalHeight);
+      const w = ph.naturalWidth * k;
+      const h = ph.naturalHeight * k;
+      return { left: (box.clientWidth - w) / 2, top: (box.clientHeight - h) / 2, width: w, height: h };
+    }
+    return { left: img.offsetLeft, top: img.offsetTop, width: img.offsetWidth, height: img.offsetHeight };
+  }
+  const shownBoxRef = useRef(shownBox);
+  useEffect(() => {
+    shownBoxRef.current = shownBox;
+  });
+
+  // 핀 자리를 사진이 실제로 그려진 칸에 맞춘다 (사진 크기가 바뀌거나 큰 사진을 다 받았을 때)
+  useEffect(() => {
+    if (!hasOverlay) return;
+    const img = imgRef.current!;
+    const ov = overlayRef.current!;
+    const ph = placeholderRef.current;
+    function place() {
+      const b = shownBoxRef.current();
+      ov.style.left = `${b.left}px`;
+      ov.style.top = `${b.top}px`;
+      ov.style.width = `${b.width}px`;
+      ov.style.height = `${b.height}px`;
+      ov.style.transform = img.style.transform;
+      ov.style.setProperty("--inv-scale", String(1 / scaleRef.current));
+    }
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(img);
+    observer.observe(boxRef.current!);
+    ph?.addEventListener("load", place);
+    // 인터넷이 느리면 썸네일도 받는 중이다. 크기는 다 받기 전에 먼저 알 수 있어서, 알게 되는 즉시 맞춘다
+    let frame = 0;
+    if (ph && !ph.naturalWidth) {
+      const waitForSize = () => {
+        if (ph.naturalWidth) place();
+        else frame = requestAnimationFrame(waitForSize);
+      };
+      frame = requestAnimationFrame(waitForSize);
+    }
+    return () => {
+      observer.disconnect();
+      ph?.removeEventListener("load", place);
+      cancelAnimationFrame(frame);
+    };
+  }, [hasOverlay, waiting]);
+
+  // 사진을 누른 곳 → 사진 안의 비율 (확대·이동한 상태도 화면에 그려진 위치로 계산)
+  function handleClick(e: React.MouseEvent) {
+    if (!onImageTap) return;
+    let r: { left: number; top: number; width: number; height: number };
+    if (waiting) {
+      const b = shownBox();
+      const boxRect = boxRef.current!.getBoundingClientRect();
+      r = { left: boxRect.left + b.left, top: boxRect.top + b.top, width: b.width, height: b.height };
+    } else {
+      r = imgRef.current!.getBoundingClientRect();
+    }
+    if (!r.width || !r.height) return;
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return; // 사진 옆 빈 곳
+    onImageTap(x, y);
+  }
+
   return (
     // 사진 칸을 사진 비율 그대로 가운데에 둔다 (꾹 누를 때 아이폰 미리보기가 상자 크기로 퍼지지 않게)
-    <div ref={boxRef} className="relative flex h-full w-full items-center justify-center overflow-hidden">
+    <div
+      ref={boxRef}
+      onClick={onImageTap ? handleClick : undefined}
+      className={`relative flex h-full w-full items-center justify-center overflow-hidden ${onImageTap ? "cursor-crosshair" : ""}`}
+    >
       {waiting && (
         <img
+          ref={placeholderRef}
           src={placeholder}
           alt=""
           aria-hidden
@@ -284,6 +389,12 @@ export function ZoomableImage({ src, alt, placeholder, loading, swipeable = fals
         onLoad={() => displaySrc && setLoadedSrc(displaySrc)}
         className={`relative max-h-full max-w-full select-none ${waiting ? "opacity-0" : ""}`}
       />
+      {/* 핀 자리: 사진과 같은 칸·같은 확대. 빈 곳은 눌러도 사진으로 통과하고 핀만 눌린다 */}
+      {hasOverlay && (
+        <div ref={overlayRef} className="pointer-events-none absolute">
+          {overlay}
+        </div>
+      )}
       {/* 선명한 사진을 받는 중: 사진 아래쪽 얇은 진행 막대 (전체 크기를 모르면 은은하게 깜빡임) */}
       {waiting && (
         <div role="progressbar" aria-label="사진 불러오는 중" className="absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
