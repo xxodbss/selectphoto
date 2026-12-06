@@ -24,10 +24,11 @@ type Drag = {
 export function PhotoManager({ albumId, photos: allPhotos }: { albumId: string; photos: Photo[] }) {
   const [filter, setFilter] = useState<RatingFilter>("all");
   // 지금 보이는 사진 (골라 보기 적용) — 아래 선택·크게 보기는 모두 이 목록 기준
-  const photos = allPhotos.filter((p) => matchesFilter(p.rating, filter));
+  const photos = allPhotos.filter((p) => matchesFilter(p.rating, p.comments.length, filter));
   // 골라 볼 때도 원래 번호를 보여준다 (모델 화면과 같게)
   const numbers = new Map(allPhotos.map((p, i) => [p.id, i + 1]));
   const ratings = Object.fromEntries(allPhotos.map((p) => [p.id, p.rating]));
+  const commentCounts = Object.fromEntries(allPhotos.map((p) => [p.id, p.comments.length]));
   // 모델이 위치 댓글을 남긴 사진 수 (보정 요청을 놓치지 않게 위쪽 줄에 표시)
   const commentedCount = photos.filter((p) => p.comments.length > 0).length;
   const [selecting, setSelecting] = useState(false);
@@ -44,15 +45,15 @@ export function PhotoManager({ albumId, photos: allPhotos }: { albumId: string; 
   // 장수·전체 선택·지우기는 선택한 사진 중 지금 보이는 것만 (새로 고침으로 안 보이게 된 사진이 지워지지 않게)
   const visibleSelected = photos.filter((p) => selected.has(p.id));
   const allSelected = photos.length > 0 && visibleSelected.length === photos.length;
-  // 별점별로 한 번에 선택: 지금 골라 보는 목록에 있을 수 있는 점수만 (★5만 볼 때는 숨김)
-  const ratingButtons = [0, 1, 2, 3, 4, 5].filter((rating) => matchesFilter(rating, filter));
+  // 별점별로 한 번에 선택: 지금 골라 보는 목록에 있을 수 있는 점수만 (★5만 볼 때는 숨김, 댓글 단 사진은 모든 점수)
+  const ratingButtons = [0, 1, 2, 3, 4, 5].filter((rating) => filter === "commented" || matchesFilter(rating, 0, filter));
 
   // 골라 보기를 바꾸면 안 보이게 된 사진은 선택에서 뺀다 (다시 전체로 돌아와도 되살아나지 않게)
   function applyFilter(next: RatingFilter) {
     setFilter(next);
     setViewingId(null);
     anchor.current = null;
-    setSelected((prev) => new Set([...prev].filter((id) => matchesFilter(ratings[id] ?? 0, next))));
+    setSelected((prev) => new Set([...prev].filter((id) => matchesFilter(ratings[id] ?? 0, commentCounts[id] ?? 0, next))));
   }
 
   // base 상태에서 from–to 사이를 모두 선택(또는 해제)한 결과
@@ -176,7 +177,14 @@ export function PhotoManager({ albumId, photos: allPhotos }: { albumId: string; 
             </>
           )}
         </div>
-        <FilterChips photos={allPhotos} ratings={ratings} value={filter} onChange={applyFilter} className="px-4 lg:px-8" />
+        <FilterChips
+          photos={allPhotos}
+          ratings={ratings}
+          commentCounts={commentCounts}
+          value={filter}
+          onChange={applyFilter}
+          className="px-4 lg:px-8"
+        />
       </div>
 
       {selecting && (

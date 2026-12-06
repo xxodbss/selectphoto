@@ -3,18 +3,20 @@
 /* eslint-disable @next/next/no-img-element -- 미리 줄여 둔 썸네일을 그대로 쓴다 */
 import { useLayoutEffect, useRef } from "react";
 import { photoUrl } from "@/lib/photos";
+import { CommentIcon } from "./comment-pin";
 import type { SharedPhoto } from "./types";
 
 type Props = {
   photos: SharedPhoto[];
   ratings: Record<string, number>;
+  commentCounts: Record<string, number>; // 사진별 위치 댓글 수
   currentIndex: number; // 필름스트립에서 보던 사진
   hint: string; // 맨 위 안내 (예: "전체 505장 · 사진을 누르면 …")
   photoNumbers: Map<string, number>; // 전체에서의 원래 번호
   onOpen: (index: number) => void;
 };
 
-export function Grid({ photos, ratings, currentIndex, hint, photoNumbers, onOpen }: Props) {
+export function Grid({ photos, ratings, commentCounts, currentIndex, hint, photoNumbers, onOpen }: Props) {
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
 
   // 격자로 돌아오면 보던 사진이 가운데 오게 (처음 그릴 때만)
@@ -33,6 +35,7 @@ export function Grid({ photos, ratings, currentIndex, hint, photoNumbers, onOpen
       <ul className="grid grid-cols-3 gap-1">
         {photos.map((photo, i) => {
           const rating = ratings[photo.id] ?? 0;
+          const commentCount = commentCounts[photo.id] ?? 0;
           return (
             <li
               key={photo.id}
@@ -44,7 +47,9 @@ export function Grid({ photos, ratings, currentIndex, hint, photoNumbers, onOpen
                 type="button"
                 onClick={() => onOpen(i)}
                 className="relative block aspect-square w-full overflow-hidden bg-black/20"
-                aria-label={`${photo.filename} 크게 보기${rating ? `, ${rating}점` : ""}`}
+                aria-label={`${photo.filename} 크게 보기${rating ? `, ${rating}점` : ""}${
+                  commentCount ? `, 댓글 ${commentCount}개` : ""
+                }`}
                 aria-current={i === currentIndex}
               >
                 <img
@@ -60,6 +65,13 @@ export function Grid({ photos, ratings, currentIndex, hint, photoNumbers, onOpen
                 {rating > 0 && (
                   <span className="absolute right-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-xs font-semibold text-zinc-300">
                     ★{rating}
+                  </span>
+                )}
+                {/* 위치 댓글 수 (작가 화면과 같은 자리) */}
+                {commentCount > 0 && (
+                  <span className="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-black/60 px-1 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-zinc-300">
+                    <CommentIcon className="h-2.5 w-2.5" />
+                    {commentCount}
                   </span>
                 )}
                 {/* 방금 보던 사진: 필름스트립 띠처럼 얇은 흰 테두리 */}

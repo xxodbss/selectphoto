@@ -26,9 +26,11 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
   // 별점 골라 보기 (셀렉을 마친 앨범은 '고른 사진'으로 시작)
   // 목록은 버튼을 누르거나 격자로 돌아올 때만 다시 정리한다 (보는 중에 별점을 바꿔도 사진이 갑자기 사라지지 않게)
   const [filter, setFilter] = useState<RatingFilter>(album.submitted_at ? "rated" : "all");
-  const [listIds, setListIds] = useState(() => pickIds(album.submitted_at ? "rated" : "all", ratings.ratings));
+  const [listIds, setListIds] = useState(() => pickIds(album.submitted_at ? "rated" : "all"));
   const [listVersion, setListVersion] = useState(0);
   const shown = filter === "all" ? photos : photos.filter((p) => listIds.has(p.id));
+  // 사진별 위치 댓글 수 (격자 표시, 골라 보기 '댓글')
+  const commentCounts = Object.fromEntries(photos.map((p) => [p.id, comments.byPhoto[p.id]?.length ?? 0]));
   // 고른 사진만 볼 때도 격자에는 전체에서의 원래 번호를 보여준다
   const photoNumbers = new Map(photos.map((p, i) => [p.id, i + 1]));
   const comparing = pinned !== null && mode === "filmstrip";
@@ -51,15 +53,20 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
     changeIndex(index < shown.length - 1 ? index + 1 : index - 1);
   }
 
-  function pickIds(f: RatingFilter, current: Record<string, number>) {
-    return new Set(photos.filter((p) => matchesFilter(current[p.id] ?? 0, f)).map((p) => p.id));
+  // 지금 별점·댓글 기준으로 골라 보기 목록 만들기
+  function pickIds(f: RatingFilter) {
+    return new Set(
+      photos
+        .filter((p) => matchesFilter(ratings.ratings[p.id] ?? 0, comments.byPhoto[p.id]?.length ?? 0, f))
+        .map((p) => p.id),
+    );
   }
 
-  // 별점 골라 보기: 목록을 지금 별점 기준으로 다시 정리
+  // 골라 보기: 목록을 지금 별점·댓글 기준으로 다시 정리
   function applyFilter(f: RatingFilter) {
     setPinned(null);
     setFilter(f);
-    setListIds(pickIds(f, ratings.ratings));
+    setListIds(pickIds(f));
     setListVersion((v) => v + 1);
     // 목록이 바뀌면 맨 위부터 (보던 사진이 목록에 있으면 격자가 그 사진을 가운데로 옮김)
     window.scrollTo({ top: 0 });
@@ -163,7 +170,13 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
             )}
           </header>
           {pageScroll && (
-            <FilterChips photos={photos} ratings={ratings.ratings} value={filter} onChange={applyFilter} />
+            <FilterChips
+              photos={photos}
+              ratings={ratings.ratings}
+              commentCounts={commentCounts}
+              value={filter}
+              onChange={applyFilter}
+            />
           )}
         </div>
 
@@ -212,6 +225,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
               ratings.locked ? "크게 볼 수 있어요." : "크게 보고 별점을 매길 수 있어요."
             }`}
             ratings={ratings.ratings}
+            commentCounts={commentCounts}
             currentIndex={index}
             onOpen={(i) => {
               changeIndex(i);
