@@ -32,7 +32,9 @@ async function AlbumDetail({ id }: { id: string }) {
   const { supabase } = await requireAuthor();
   const { data: album } = await supabase
     .from("albums")
-    .select("title, share_token, five_star_limit, submitted_at, photos(id, filename, storage_path, thumb_path, sort_order, rating)")
+    .select(
+      "title, share_token, five_star_limit, submitted_at, photos(id, filename, storage_path, thumb_path, sort_order, rating, comments(id, x, y, body, kind, created_at))",
+    )
     .eq("id", id)
     .order("sort_order", { referencedTable: "photos" })
     .maybeSingle();
@@ -41,6 +43,12 @@ async function AlbumDetail({ id }: { id: string }) {
   if (!album) {
     notFound();
   }
+
+  // 위치 댓글은 남긴 순서대로 번호를 붙인다 (모델 화면의 핀 번호와 같게)
+  const photos = album.photos.map((photo) => ({
+    ...photo,
+    comments: [...photo.comments].sort((a, b) => a.created_at.localeCompare(b.created_at)),
+  }));
 
   return (
     <>
@@ -72,16 +80,16 @@ async function AlbumDetail({ id }: { id: string }) {
 
       {album.photos.length > 0 && (
         <>
-          <ResultPanel title={album.title} photos={album.photos} />
+          <ResultPanel title={album.title} photos={photos} />
           {!album.submitted_at && (
             <p className="-mt-3 text-xs text-zinc-400">
-              모델이 고르는 중이에요. 새로고침하면 최신 별점을 볼 수 있어요.
+              모델이 고르는 중이에요. 새로고침하면 최신 별점과 댓글을 볼 수 있어요.
             </p>
           )}
         </>
       )}
 
-      {album.photos.length > 0 && <PhotoManager albumId={id} photos={album.photos} />}
+      {photos.length > 0 && <PhotoManager albumId={id} photos={photos} />}
 
       <DeleteAlbumButton albumId={id} title={album.title} photoCount={album.photos.length} />
     </>

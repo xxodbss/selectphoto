@@ -3,13 +3,14 @@
 /* eslint-disable @next/next/no-img-element -- Vercel 이미지 최적화 대신 미리 줄여 둔 썸네일을 그대로 쓴다 */
 import { useRef, useState, useTransition } from "react";
 import { photoUrl } from "@/lib/photos";
+import { CommentIcon } from "@/app/a/[token]/comment-pin";
 import { FilterChips } from "@/app/a/[token]/filter-chips";
 import { filterLabel, matchesFilter, type RatingFilter } from "@/app/a/[token]/rating-filter";
 import { deletePhotos } from "./actions";
-import { PhotoPreview } from "./photo-preview";
+import { PhotoPreview, type AdminPhoto } from "./photo-preview";
 import { ui } from "@/lib/ui";
 
-type Photo = { id: string; filename: string; storage_path: string; thumb_path: string; rating: number };
+type Photo = AdminPhoto;
 
 type Drag = {
   start: number; // 누르기 시작한 사진
@@ -18,7 +19,7 @@ type Drag = {
   moved: boolean; // 다른 사진까지 끌었는지 (아니면 그냥 탭)
 };
 
-// 작가 화면 사진 목록: 별점 표시, 별점별로 골라 보기, 선택해서 한꺼번에 지우기
+// 작가 화면 사진 목록: 별점·댓글 수 표시, 별점별로 골라 보기, 선택해서 한꺼번에 지우기
 // 여러 장 고르기: 탭, Shift+클릭 범위, 끌어서 선택, 별점별로 한 번에
 export function PhotoManager({ albumId, photos: allPhotos }: { albumId: string; photos: Photo[] }) {
   const [filter, setFilter] = useState<RatingFilter>("all");
@@ -27,6 +28,8 @@ export function PhotoManager({ albumId, photos: allPhotos }: { albumId: string; 
   // 골라 볼 때도 원래 번호를 보여준다 (모델 화면과 같게)
   const numbers = new Map(allPhotos.map((p, i) => [p.id, i + 1]));
   const ratings = Object.fromEntries(allPhotos.map((p) => [p.id, p.rating]));
+  // 모델이 위치 댓글을 남긴 사진 수 (보정 요청을 놓치지 않게 위쪽 줄에 표시)
+  const commentedCount = photos.filter((p) => p.comments.length > 0).length;
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +168,7 @@ export function PhotoManager({ albumId, photos: allPhotos }: { albumId: string; 
             <>
               <span className="text-zinc-400">
                 사진 {photos.length}장 ({filter === "all" ? "촬영 시간순" : filterLabel(filter)})
+                {commentedCount > 0 && ` · 댓글 단 사진 ${commentedCount}장`}
               </span>
               <button type="button" onClick={() => setSelecting(true)} className={ui.pill}>
                 선택
@@ -254,6 +258,13 @@ export function PhotoManager({ albumId, photos: allPhotos }: { albumId: string; 
                 {photo.rating > 0 && (
                   <span className="absolute right-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-xs font-semibold text-zinc-300">
                     ★{photo.rating}
+                  </span>
+                )}
+                {/* 위치 댓글 수: 누르면 크게 보기에서 핀과 내용을 볼 수 있다 */}
+                {photo.comments.length > 0 && (
+                  <span className="absolute bottom-1 left-1 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-xs font-semibold text-zinc-300 tabular-nums">
+                    <CommentIcon className="h-3 w-3" />
+                    {photo.comments.length}
                   </span>
                 )}
                 {selecting && (
