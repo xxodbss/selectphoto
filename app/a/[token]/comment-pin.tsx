@@ -1,6 +1,6 @@
 // 사진 위치 댓글의 핀과 말풍선 아이콘 — 모델 화면(필름스트립)과 작가 화면(크게 보기)이 같이 쓴다
 
-// 사진 위 댓글 핀: 평소엔 작은 흰 점(사진을 덜 가리게), 누르면 번호가 보이는 동그라미로 커진다
+// 사진 위 댓글 핀: 평소엔 7px 흰 점(사진을 덜 가리게, 어두운 테두리로 밝은 곳에서도 보임), 누르면 번호가 보이는 20px 동그라미로 커진다
 // 사진을 확대해도 크기는 그대로 (--inv-scale)
 export function CommentPin({
   x,
@@ -35,8 +35,8 @@ export function CommentPin({
       <span
         className={`flex items-center justify-center rounded-full bg-zinc-100 font-semibold text-zinc-900 transition-all duration-150 ${
           active
-            ? "h-6 w-6 border-2 border-white text-[11px] shadow-[0_0_0_1px_rgba(0,0,0,0.4)]"
-            : "h-2.5 w-2.5 shadow-[0_0_0_1.5px_rgba(0,0,0,0.45),0_1px_3px_rgba(0,0,0,0.5)]"
+            ? "h-5 w-5 border-2 border-white text-[10px] shadow-[0_0_0_1px_rgba(0,0,0,0.4)]"
+            : "h-[7px] w-[7px] shadow-[0_0_0_1.5px_rgba(0,0,0,0.45),0_1px_3px_rgba(0,0,0,0.5)]"
         }`}
       >
         {active && label}
