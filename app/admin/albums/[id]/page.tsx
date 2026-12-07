@@ -8,6 +8,7 @@ import { CopyLinkButton } from "./copy-link-button";
 import { DeleteAlbumButton } from "./delete-album-button";
 import { PhotoManager } from "./photo-manager";
 import { ResultPanel } from "./result-panel";
+import { SimilarToggle } from "./similar-toggle";
 import { UploadPhotos } from "./upload-photos";
 import { ui } from "@/lib/ui";
 
@@ -33,7 +34,7 @@ async function AlbumDetail({ id }: { id: string }) {
   const { data: album } = await supabase
     .from("albums")
     .select(
-      "title, share_token, five_star_limit, submitted_at, photos(id, filename, storage_path, thumb_path, sort_order, rating, comments(id, x, y, body, kind, created_at))",
+      "title, share_token, five_star_limit, submitted_at, similar_enabled, photos(id, filename, storage_path, thumb_path, sort_order, rating, comments(id, x, y, body, kind, created_at))",
     )
     .eq("id", id)
     .order("sort_order", { referencedTable: "photos" })
@@ -59,6 +60,7 @@ async function AlbumDetail({ id }: { id: string }) {
       <p className="text-sm text-zinc-400">
         사진 {album.photos.length}장 · 5점 최대 {album.five_star_limit}장
       </p>
+      <SimilarToggle albumId={id} enabled={album.similar_enabled} />
       {/* PC에서는 공유 링크와 업로드를 나란히, 두 칸 높이를 같게 (lg:h-28) */}
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-4">
         <div className="flex flex-col lg:w-56 lg:flex-none">

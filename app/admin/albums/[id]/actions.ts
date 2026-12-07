@@ -13,6 +13,14 @@ export async function reopenAlbum(albumId: string) {
   refresh();
 }
 
+// 유사 컷 찾기 켜기/끄기: 켜면 모델이 5점을 줄 때 앞뒤 사진 썸네일을 외부 AI에 보낸다
+export async function setSimilarEnabled(albumId: string, enabled: boolean) {
+  const { supabase } = await requireAuthor();
+  const { error } = await supabase.from("albums").update({ similar_enabled: enabled }).eq("id", albumId);
+  refresh();
+  return { error: error ? "바꾸지 못했어요. 다시 시도해 주세요." : null };
+}
+
 // 사진 지우기: 저장소 파일(크게 보기용·썸네일)과 표의 줄을 함께 지우고 순서를 다시 매긴다
 export async function deletePhotos(albumId: string, photoIds: string[]) {
   const { supabase } = await requireAuthor();
