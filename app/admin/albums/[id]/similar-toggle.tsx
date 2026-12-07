@@ -4,8 +4,8 @@ import { useOptimistic, useState, useTransition } from "react";
 import { ui } from "@/lib/ui";
 import { setSimilarEnabled } from "./actions";
 
-// 유사 컷 찾기 스위치 (앨범마다, 기본 꺼짐)
-// 무료 AI는 보낸 사진을 기록·학습에 쓸 수 있어서, 모델 동의를 받은 앨범만 켜게 한다
+// 유사 컷 찾기 스위치 (앨범마다, 기본 꺼짐) — 켜면 유사 컷 찾기와 댓글 분류를 함께 쓴다
+// 무료 AI는 보낸 사진·글을 기록·학습에 쓸 수 있어서, 모델 동의를 받은 앨범만 켜게 한다
 export function SimilarToggle({ albumId, enabled }: { albumId: string; enabled: boolean }) {
   const [on, setOn] = useOptimistic(enabled);
   const [pending, startTransition] = useTransition();
@@ -25,8 +25,8 @@ export function SimilarToggle({ albumId, enabled }: { albumId: string; enabled: 
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-sm font-semibold">유사 컷 찾기</span>
         <span className={`text-xs leading-5 ${ui.muted}`}>
-          모델이 5점을 주면 앞뒤 사진의 썸네일(480px)을 외부 AI에 보내 비슷한 컷을 찾아요. 모델에게 동의를 받은
-          앨범만 켜 주세요.
+          모델이 5점을 주거나 AI 버튼을 누르면 앞뒤 사진의 썸네일(480px)을, 댓글을 남기면 댓글 글을 외부 AI에
+          보내요. 비슷한 컷을 찾고, 댓글을 취향·보정 요청으로 나눠요. 모델에게 동의를 받은 앨범만 켜 주세요.
         </span>
         {error && <span className={ui.error}>{error}</span>}
       </div>

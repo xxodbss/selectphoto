@@ -1,9 +1,7 @@
 // 유사 컷 에이전트: 5점 사진과 같은 장면의 앞뒤 사진을 찾는다 (서버에서만 씀, 키가 브라우저로 가지 않게)
 import "server-only";
 import { photoUrl } from "@/lib/photos";
-
-export const DECIDER_MODEL = process.env.DECIDER_MODEL ?? "perplexity/pplx-decider-v1.3:free";
-const ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
+import { askDecider, type DeciderQuestion } from "./decider";
 
 const NEIGHBORS_EACH_SIDE = 3; // 앞뒤 3장씩
 const MAX_GAP_MS = 2 * 60 * 1000; // 2분 넘게 떨어진 사진은 같은 장면이 아니라고 봄
@@ -34,7 +32,7 @@ async function toDataUrl(path: string) {
 }
 
 // 기준 사진(1번)과 n번 사진에 묻는 질문 두 개 — 12/06·12/07 시험과 같은 문장
-function pairQuestions(n: number) {
+function pairQuestions(n: number): Record<string, DeciderQuestion> {
   return {
     [`place_${n}`]: {
       type: "noul",
@@ -51,29 +49,17 @@ function pairQuestions(n: number) {
 
 // AI에 한 번만 묻고, 앞뒤 사진마다 점수(장소×자세)를 돌려준다. 실패하면 오류를 던진다
 export async function scoreNeighbors(base: NeighborPhoto, neighbors: NeighborPhoto[]): Promise<Candidate[]> {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) throw new Error("OPENROUTER_API_KEY 없음");
-
   const images = await Promise.all([base, ...neighbors].map((p) => toDataUrl(p.thumb_path)));
   const state: unknown[] = [];
   images.forEach((url, i) => state.push(`사진 ${i + 1}:`, { type: "image_url", image_url: { url } }));
   const questions = Object.assign({}, ...neighbors.map((_, i) => pairQuestions(i + 2)));
 
-  const r = await fetch(ENDPOINT, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: DECIDER_MODEL, state, questions }),
-    signal: AbortSignal.timeout(20_000), // 무료 모델이 멈추면 배너 없이 끝내게
-  });
-  const json = await r.json().catch(() => null);
-  if (!r.ok || !json?.answers) {
-    throw new Error(`Decider ${r.status} ${JSON.stringify(json?.error ?? "").slice(0, 200)}`);
-  }
+  const answers = await askDecider(state, questions);
 
   const scored: Candidate[] = [];
   neighbors.forEach((p, i) => {
-    const place = json.answers[`place_${i + 2}`]?.noul;
-    const pose = json.answers[`pose_${i + 2}`]?.noul;
+    const place = answers[`place_${i + 2}`]?.noul;
+    const pose = answers[`pose_${i + 2}`]?.noul;
     if (typeof place === "number" && typeof pose === "number") {
       scored.push({ id: p.id, score: place * pose, place, pose });
     }

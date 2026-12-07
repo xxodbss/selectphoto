@@ -26,7 +26,20 @@ export function useComments(token: string, album: SharedAlbum) {
     if (!res.ok || !res.data) return errorMessage(res.ok ? "" : res.message);
     const comment = res.data as PhotoComment;
     setByPhoto((prev) => ({ ...prev, [photoId]: [...(prev[photoId] ?? []), comment] }));
+    classify(comment.id);
     return null;
+  }
+
+  // AI가 댓글을 취향 / 보정 요청으로 나눈다 (작가 화면 표시·추천 순서용, 유사 컷 찾기를 켠 앨범만)
+  // 기다리지 않는다: 실패해도 모델 화면은 그대로고, 종류는 비워 둔다
+  function classify(commentId: string) {
+    if (!album.similar_enabled) return;
+    fetch("/api/comments/classify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, commentId }),
+      keepalive: true, // 남기자마자 카톡 브라우저를 닫아도 요청은 끝까지 가게
+    }).catch(() => {});
   }
 
   async function remove(photoId: string, commentId: string): Promise<string | null> {

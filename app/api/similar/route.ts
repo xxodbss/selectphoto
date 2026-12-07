@@ -2,7 +2,8 @@
 // 요청 { token, photoId } → 응답 { status, candidates: [{ id, score }] }
 // status: found(후보 있음) / none(후보 없음) / off(작가가 안 켬) / error(AI 오류 — 배너 없이 수동 비교만)
 import { createPublicClient } from "@/lib/supabase/public";
-import { DECIDER_MODEL, pickNeighbors, sameSceneOnly, scoreNeighbors, type Candidate } from "@/lib/similar";
+import { DECIDER_MODEL } from "@/lib/decider";
+import { pickNeighbors, sameSceneOnly, scoreNeighbors, type Candidate } from "@/lib/similar";
 
 export const maxDuration = 30;
 
