@@ -34,7 +34,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
       const before = baseRatings.ratings[photoId] ?? 0;
       const result = baseRatings.rate(photoId, stars, rateMode);
       const inFilmstrip = mode === "filmstrip" && pinned === null && agentCompare === null;
-      if (result === "ok" && stars === 5 && before !== 5 && inFilmstrip) similar.check(photoId);
+      if (result === "ok" && stars === 5 && before !== 5 && inFilmstrip) similar.check(photoId, "rating");
       return result;
     },
   };
@@ -67,19 +67,42 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
     ratings.flush();
   }
 
-  // 유사 컷 안내(찾는 중 / N장 발견 / 없어요): 지금 보는 사진이 5점을 누른 사진이고 아직 5점일 때만
+  // 유사 컷 안내(찾는 중 / N장 발견 / 없어요): 지금 보는 사진이 기준 사진일 때만
+  // 5점으로 시작했으면 아직 5점일 때만, AI 비교 버튼으로 시작했으면 별점과 상관없이
   const sim = similar.state;
   const simShown =
-    sim && mode === "filmstrip" && !comparing && shown[index]?.id === sim.baseId && ratings.ratings[sim.baseId] === 5
+    sim &&
+    mode === "filmstrip" &&
+    !comparing &&
+    shown[index]?.id === sim.baseId &&
+    (sim.via === "button" || ratings.ratings[sim.baseId] === 5)
       ? sim
       : null;
   const foundIds = sim?.phase === "found" ? sim.ids.filter((id) => photoById.has(id)) : [];
+  // AI 비교 버튼: 작가가 유사 컷 찾기를 켠 앨범에서, 셀렉을 마치기 전에만
+  const aiCompareOn = album.similar_enabled && !ratings.locked;
 
-  // 유사 컷 비교 시작: 위에 기준 사진, 아래는 에이전트가 고른 후보만 (에이전트 순서대로)
-  function startAgentCompare() {
-    if (sim?.phase !== "found" || foundIds.length === 0) return;
-    setAgentCompare({ ids: [sim.baseId, ...foundIds], pinned: 0, current: 1 });
+  // 유사 컷 비교 열기: 위에 기준 사진, 아래는 에이전트가 고른 후보만 (에이전트 순서대로)
+  function openAgentCompare(baseId: string, ids: string[]) {
+    const alive = ids.filter((id) => id !== baseId && photoById.has(id));
+    if (alive.length === 0) return;
+    setAgentCompare({ ids: [baseId, ...alive], pinned: 0, current: 1 });
     similar.clear();
+  }
+
+  // 배너의 '비교하기'
+  function startAgentCompare() {
+    if (sim?.phase === "found") openAgentCompare(sim.baseId, sim.ids);
+  }
+
+  // AI 비교 버튼: 지금 사진의 유사 컷을 찾아 있으면 바로 비교 화면을 연다 (5점을 주기 전에도)
+  async function startAiCompare() {
+    const base = shown[index];
+    if (!base) return;
+    if (sim?.baseId === base.id && sim.phase === "found") return openAgentCompare(base.id, sim.ids);
+    if (sim?.baseId === base.id && sim.phase === "checking" && sim.via === "button") return; // 이미 찾는 중
+    const ids = await similar.check(base.id, "button");
+    if (ids) openAgentCompare(base.id, ids);
   }
 
   function closeCompare() {
@@ -273,6 +296,8 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
             comments={comments}
             keyboardEnabled={!sheetOpen && !justFinished}
             onCompare={startCompare}
+            onAiCompare={aiCompareOn ? startAiCompare : undefined}
+            aiBusy={simShown?.via === "button" && simShown.phase === "checking"}
             banner={
               simShown && (
                 <SimilarPill

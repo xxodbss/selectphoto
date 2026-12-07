@@ -19,10 +19,23 @@ type Props = {
   comments: CommentsApi;
   keyboardEnabled: boolean; // 확인 창이 떠 있으면 끈다
   onCompare: () => void; // 위아래 고정 비교 시작
-  banner?: React.ReactNode; // 유사 컷 배너 (지금 사진이 5점을 준 기준 사진일 때만)
+  onAiCompare?: () => void; // AI 비교 (유사 컷 찾기를 켠 앨범만)
+  aiBusy?: boolean; // AI 비교 버튼으로 찾는 중
+  banner?: React.ReactNode; // 유사 컷 안내 (지금 사진이 기준 사진일 때만)
 };
 
-export function Filmstrip({ photos, index, onIndexChange, ratings, comments, keyboardEnabled, onCompare, banner }: Props) {
+export function Filmstrip({
+  photos,
+  index,
+  onIndexChange,
+  ratings,
+  comments,
+  keyboardEnabled,
+  onCompare,
+  onAiCompare,
+  aiBusy = false,
+  banner,
+}: Props) {
   const viewerRef = useRef<SwipeViewerHandle>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const { notice, rate } = ratings;
@@ -40,6 +53,8 @@ export function Filmstrip({ photos, index, onIndexChange, ratings, comments, key
   const openIndex = photoComments.findIndex((c) => c.id === openId);
   const openComment = openIndex >= 0 ? photoComments[openIndex] : null;
   const canComment = !ratings.locked;
+  // 가운데 글자 양옆 여백: 어느 한쪽이라도 동그라미 버튼이 두 개면 넓게
+  const sidePad = canComment || onAiCompare ? "px-24" : "px-14";
   const jumpTo = (i: number) => viewerRef.current?.jumpTo(i);
 
   function closeComment() {
@@ -232,11 +247,11 @@ export function Filmstrip({ photos, index, onIndexChange, ratings, comments, key
         />
         {/* 가운데 글자가 양옆 동그라미 버튼과 겹치지 않게 양옆을 비운다 */}
         {notice ? (
-          <p role="alert" className={`${canComment ? "px-24" : "px-14"} py-1 text-center text-xs text-amber-400`}>
+          <p role="alert" className={`${sidePad} py-1 text-center text-xs text-amber-400`}>
             {notice}
           </p>
         ) : (
-          <p className={`truncate ${canComment ? "px-24" : "px-14"} py-1 text-center text-xs text-zinc-400`}>
+          <p className={`truncate ${sidePad} py-1 text-center text-xs text-zinc-400`}>
             {photo.filename}
             {photoComments.length > 0 && ` · 댓글 ${photoComments.length}`}
             {SAVE_LABEL[ratings.saveState] && ` · ${SAVE_LABEL[ratings.saveState]}`}
@@ -245,6 +260,11 @@ export function Filmstrip({ photos, index, onIndexChange, ratings, comments, key
         {photos.length > 1 && (
           <RoundButton position="left-4" label="다른 사진과 비교하기" onClick={onCompare}>
             <CompareIcon />
+          </RoundButton>
+        )}
+        {onAiCompare && (
+          <RoundButton position="left-14" label="AI로 비슷한 컷 비교하기" active={aiBusy} onClick={onAiCompare}>
+            <span className="text-[11px] font-semibold leading-none">AI</span>
           </RoundButton>
         )}
         {canComment && (

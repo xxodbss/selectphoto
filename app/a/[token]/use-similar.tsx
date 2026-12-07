@@ -2,34 +2,37 @@
 
 import { useRef, useState } from "react";
 
-// 5점을 누른 사진(기준)에 대한 에이전트 진행 상황
-// checking: 찾는 중 / found: 후보 있음(ids = 보여줄 순서대로) / none: 후보 없음(잠깐 보여주고 사라짐)
+// 무엇으로 찾기 시작했는지: rating = 5점을 누름(찾으면 배너), button = AI 비교 버튼(찾으면 바로 비교 화면)
+export type SimilarVia = "rating" | "button";
+
+// 기준 사진에 대한 에이전트 진행 상황
+// checking: 찾는 중 / found: 후보 있음(ids = 보여줄 순서대로) / none: 후보 없음 / error: AI·인터넷 오류 (none·error는 잠깐 보여주고 사라짐)
 export type SimilarState =
-  | { baseId: string; phase: "checking" }
-  | { baseId: string; phase: "found"; ids: string[] }
-  | { baseId: string; phase: "none" };
+  | { baseId: string; via: SimilarVia; phase: "checking" }
+  | { baseId: string; via: SimilarVia; phase: "found"; ids: string[] }
+  | { baseId: string; via: SimilarVia; phase: "none" | "error" };
 
-const NONE_MS = 2000; // '비슷한 컷이 없어요'를 보여주는 시간
+const NOTICE_MS = 2000; // '없어요'·'찾을 수 없어요'를 보여주는 시간
 
-// 유사 컷 에이전트: 모델이 5점을 누르면 서버(/api/similar)에 같은 장면의 앞뒤 사진을 묻는다
-// 누르자마자 '찾는 중'을 보여주고, 결과가 오면 배너 또는 '없어요'로 바꾼다
-// AI 오류·한도·인터넷 오류면 조용히 사라진다 (수동 비교는 그대로)
+// 유사 컷 에이전트: 서버(/api/similar)에 기준 사진과 같은 장면의 앞뒤 사진을 묻는다
+// 누르자마자 '찾는 중'을 보여주고, 결과가 오면 배너(5점) 또는 후보 목록(버튼), '없어요', '찾을 수 없어요'로 바꾼다
 export function useSimilar(token: string, enabled: boolean) {
   const [state, setState] = useState<SimilarState | null>(null);
-  const latest = useRef<string | null>(null); // 마지막으로 5점을 누른 사진 (늦게 온 옛 응답은 버림)
-  const noneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const seq = useRef(0); // 요청 번호: 그새 다른 사진으로 넘어갔거나 다시 물었으면 늦게 온 옛 응답은 버린다
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   function clear() {
-    latest.current = null;
-    clearTimeout(noneTimer.current);
+    seq.current++;
+    clearTimeout(noticeTimer.current);
     setState(null);
   }
 
-  async function check(photoId: string) {
-    if (!enabled) return;
-    clearTimeout(noneTimer.current);
-    latest.current = photoId;
-    setState({ baseId: photoId, phase: "checking" });
+  // 버튼으로 물었고 후보가 있으면 후보 id를 돌려준다 (부른 쪽이 바로 비교 화면을 연다)
+  async function check(photoId: string, via: SimilarVia): Promise<string[] | null> {
+    if (!enabled) return null;
+    clearTimeout(noticeTimer.current);
+    const my = ++seq.current;
+    setState({ baseId: photoId, via, phase: "checking" });
     let json: { status?: string; candidates?: { id: string }[] } | null = null;
     try {
       const r = await fetch("/api/similar", {
@@ -39,26 +42,29 @@ export function useSimilar(token: string, enabled: boolean) {
       });
       json = await r.json();
     } catch {
-      // 인터넷 오류: 아래에서 조용히 사라진다
+      // 인터넷 오류: 아래에서 '찾을 수 없어요'
     }
-    if (latest.current !== photoId) return; // 그새 다른 사진으로 넘어갔거나 다시 눌렀다
+    if (seq.current !== my) return null;
     const ids = (json?.candidates ?? []).map((c) => c.id);
     if (json?.status === "found" && ids.length > 0) {
-      setState({ baseId: photoId, phase: "found", ids });
-    } else if (json?.status === "none") {
-      setState({ baseId: photoId, phase: "none" });
-      noneTimer.current = setTimeout(() => {
-        if (latest.current === photoId) clear();
-      }, NONE_MS);
-    } else {
-      clear();
+      if (via === "button") {
+        setState(null);
+        return ids;
+      }
+      setState({ baseId: photoId, via, phase: "found", ids });
+      return null;
     }
+    setState({ baseId: photoId, via, phase: json?.status === "none" ? "none" : "error" });
+    noticeTimer.current = setTimeout(() => {
+      if (seq.current === my) clear();
+    }, NOTICE_MS);
+    return null;
   }
 
   return { state, check, clear };
 }
 
-// 사진 아래쪽 알약: 찾는 중 → 유사 컷 N장 발견 · 비교하기 / 비슷한 컷이 없어요 (댓글 남길 곳 안내와 같은 모양)
+// 사진 아래쪽 알약: 찾는 중 → 유사 컷 N장 발견 · 비교하기 / 비슷한 컷이 없어요 / 지금은 찾을 수 없어요
 export function SimilarPill({
   phase,
   count,
@@ -88,6 +94,7 @@ export function SimilarPill({
           </>
         )}
         {phase === "none" && "비슷한 컷이 없어요"}
+        {phase === "error" && "지금은 찾을 수 없어요"}
         {phase === "found" && (
           <>
             유사 컷 {count}장 발견
