@@ -311,6 +311,8 @@ export function ZoomableImage({
     const ov = overlayRef.current!;
     const ph = placeholderRef.current;
     function place() {
+      // 화면이 닫히는 중(사진은 이미 빠졌고 정리는 아직)에도 크기 변화 알림이 올 수 있다
+      if (!imgRef.current || !boxRef.current) return;
       const b = shownBoxRef.current();
       ov.style.left = `${b.left}px`;
       ov.style.top = `${b.top}px`;
