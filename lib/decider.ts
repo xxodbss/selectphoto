@@ -10,7 +10,11 @@ export type DeciderQuestion = {
   instructions: string;
   criteria: Record<string, string>;
 };
-export type DeciderAnswers = Record<string, { noul?: number; choice?: string } | undefined>;
+// noul: '예'일 확률 / choice: 고른 보기, probabilities: 보기마다 확률 (합이 1)
+export type DeciderAnswers = Record<
+  string,
+  { noul?: number; choice?: string; probabilities?: Record<string, number> } | undefined
+>;
 
 // 한 번 묻고 답을 돌려준다. 키가 없거나 AI가 오류·한도·시간 초과면 오류를 던진다
 export async function askDecider(

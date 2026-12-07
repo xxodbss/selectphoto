@@ -71,3 +71,38 @@ export async function scoreNeighbors(base: NeighborPhoto, neighbors: NeighborPho
 export function sameSceneOnly(scored: Candidate[]) {
   return scored.filter((c) => c.score >= SAME_SCENE_THRESHOLD).sort((a, b) => b.score - a.score);
 }
+
+// 후보 순서 정하기 -----------------------------------------------------------
+// 거의 같은 연속 컷은 물을 때마다 답이 바뀌어서(docs/decider-test.md 2번), 확률 차이가 작으면 순서를 바꾸지 않는다
+const MIN_SPREAD = 0.1; // 가장 높은 후보와 가장 낮은 후보의 확률 차이가 이보다 작으면 '차이 없음'
+const SAME_BUCKET = 0.05; // 확률이 이만큼 안쪽이면 같은 등급으로 보고 비슷한 순서를 따른다
+
+// 취향 댓글로 묻는 문장
+export function tasteInstruction(comments: string[]) {
+  const quoted = comments.map((c) => `"${c}"`).join(", ");
+  return `위 사진들은 같은 장면을 연달아 찍은 컷이다. 모델이 사진을 고르며 남긴 취향 댓글: ${quoted}. 이 취향에 가장 잘 맞는 사진은?`;
+}
+
+// 후보 사진들을 한 요청에 넣고 '가장 잘 맞는 사진'을 고르게 해서 사진마다 확률을 받는다
+// 확률 차이가 작으면 null (순서를 바꿀 근거가 없음). 실패하면 오류를 던진다
+export async function rankCandidates(photos: NeighborPhoto[], instruction: string): Promise<Map<string, number> | null> {
+  const images = await Promise.all(photos.map((p) => toDataUrl(p.thumb_path)));
+  const state: unknown[] = [];
+  images.forEach((url, i) => state.push(`사진 ${i + 1}:`, { type: "image_url", image_url: { url } }));
+  const criteria = Object.fromEntries(photos.map((_, i) => [`p${i + 1}`, `사진 ${i + 1}`]));
+
+  const answers = await askDecider(state, { best: { type: "choice", instructions: instruction, criteria } }, 15_000);
+  const probs = answers.best?.probabilities;
+  if (!probs) throw new Error("보기별 확률 없음");
+
+  const scores = new Map(photos.map((p, i) => [p.id, probs[`p${i + 1}`] ?? 0]));
+  const values = [...scores.values()];
+  if (Math.max(...values) - Math.min(...values) < MIN_SPREAD) return null;
+  return scores;
+}
+
+// 확률이 높은 순, 확률이 거의 같으면 더 비슷한 순
+export function orderByScores(candidates: Candidate[], scores: Map<string, number>) {
+  const grade = (id: string) => Math.round((scores.get(id) ?? 0) / SAME_BUCKET);
+  return [...candidates].sort((a, b) => grade(b.id) - grade(a.id) || b.score - a.score);
+}
