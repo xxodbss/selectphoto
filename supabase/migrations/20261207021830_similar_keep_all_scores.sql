@@ -50,7 +50,7 @@ $$;
 revoke execute on function public.save_similar(text, uuid, uuid[], jsonb, text) from public;
 grant execute on function public.save_similar(text, uuid, uuid[], jsonb, text) to anon, authenticated;
 
--- get_album: 'similar'에 results를 넘긴다 (나머지는 20261207021330과 같음)
+-- get_album: 'similar'에 results를 넘긴다 (나머지는 20261207021407과 같음)
 create or replace function public.get_album(p_token text)
 returns jsonb
 language sql
