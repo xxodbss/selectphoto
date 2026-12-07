@@ -10,18 +10,32 @@ import { readLastPhoto, saveLastPhoto, useHydrated } from "./last-viewed";
 import { filterLabel, matchesFilter, type RatingFilter } from "./rating-filter";
 import type { SharedAlbum } from "./types";
 import { useComments } from "./use-comments";
-import { useRatings } from "./use-ratings";
+import { useRatings, type RatingsApi } from "./use-ratings";
+import { SimilarBanner, useSimilar } from "./use-similar";
 import { setViewMode, useViewMode } from "./view-mode";
 
 export function SelectApp({ token, album }: { token: string; album: SharedAlbum }) {
   const mode = useViewMode();
   const hydrated = useHydrated();
   const [chosenId, setChosenId] = useState<string | null>(null);
-  const ratings = useRatings(token, album);
+  const baseRatings = useRatings(token, album);
   const comments = useComments(token, album);
+  const similar = useSimilar(token, album.similar_enabled);
+  // 5점이 새로 매겨지면 에이전트가 비슷한 컷을 찾는다 (별점은 언제나 모델이 직접)
+  const ratings: RatingsApi = {
+    ...baseRatings,
+    rate(photoId, stars, mode) {
+      const before = baseRatings.ratings[photoId] ?? 0;
+      const result = baseRatings.rate(photoId, stars, mode);
+      if (result === "ok" && stars === 5 && before !== 5) similar.check(photoId);
+      return result;
+    },
+  };
   const [sheetOpen, setSheetOpen] = useState(false);
   const [justFinished, setJustFinished] = useState(false);
   const [pinned, setPinned] = useState<number | null>(null); // 비교할 때 위에 고정한 사진
+  // 유사 컷 비교: ids = [기준 사진, 후보…], pinned·current는 ids 안의 위치
+  const [agentCompare, setAgentCompare] = useState<{ ids: string[]; pinned: number; current: number } | null>(null);
   const { photos } = album;
   // 별점 골라 보기 (셀렉을 마친 앨범은 '고른 사진'으로 시작)
   // 목록은 버튼을 누르거나 격자로 돌아올 때만 다시 정리한다 (보는 중에 별점을 바꿔도 사진이 갑자기 사라지지 않게)
@@ -33,7 +47,9 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
   const commentCounts = Object.fromEntries(photos.map((p) => [p.id, comments.byPhoto[p.id]?.length ?? 0]));
   // 고른 사진만 볼 때도 격자에는 전체에서의 원래 번호를 보여준다
   const photoNumbers = new Map(photos.map((p, i) => [p.id, i + 1]));
-  const comparing = pinned !== null && mode === "filmstrip";
+  const comparing = (pinned !== null || agentCompare !== null) && mode === "filmstrip";
+  const photoById = new Map(photos.map((p) => [p.id, p]));
+  const agentPhotos = agentCompare ? agentCompare.ids.flatMap((id) => photoById.get(id) ?? []) : [];
   const pageScroll = mode === "grid";
 
   // 보던 사진: 처음엔 이 기기에서 마지막에 보던 사진, 그 뒤로는 고른 사진 (목록에 없으면 첫 사진)
@@ -45,6 +61,25 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
     setChosenId(shown[i].id);
     saveLastPhoto(token, shown[i].id);
     ratings.flush();
+  }
+
+  // 유사 컷 배너: 지금 보는 사진이 기준 사진이고 아직 5점일 때만
+  const found = similar.found;
+  const bannerCount =
+    found && mode === "filmstrip" && !comparing && shown[index]?.id === found.baseId && ratings.ratings[found.baseId] === 5
+      ? found.ids.filter((id) => photoById.has(id)).length
+      : 0;
+
+  // 유사 컷 비교 시작: 위에 기준 사진, 아래는 에이전트가 고른 후보만 (에이전트 순서대로)
+  function startAgentCompare() {
+    if (!found) return;
+    setAgentCompare({ ids: [found.baseId, ...found.ids.filter((id) => photoById.has(id))], pinned: 0, current: 1 });
+    similar.dismiss();
+  }
+
+  function closeCompare() {
+    setPinned(null);
+    setAgentCompare(null);
   }
 
   // 비교 시작: 지금 사진을 위에 고정하고, 아래는 다음 사진(마지막이면 앞 사진)
@@ -64,7 +99,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
 
   // 골라 보기: 목록을 지금 별점·댓글 기준으로 다시 정리
   function applyFilter(f: RatingFilter) {
-    setPinned(null);
+    closeCompare();
     setFilter(f);
     setListIds(pickIds(f));
     setListVersion((v) => v + 1);
@@ -119,7 +154,9 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
             {comparing || mode === "filmstrip" ? (
               <span className="min-w-0 truncate text-sm">
                 {comparing
-                  ? "비교 중"
+                  ? agentCompare
+                    ? "유사 컷 비교"
+                    : "비교 중"
                   : shown.length
                     ? // 골라 볼 때는 원래 번호도 같이 (예: 37번 · 3 / 10)
                       `${filter !== "all" ? `${photoNumbers.get(shown[index].id)}번 · ` : ""}${index + 1} / ${shown.length}`
@@ -143,7 +180,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
             {comparing ? (
               <button
                 type="button"
-                onClick={() => setPinned(null)}
+                onClick={closeCompare}
                 className="justify-self-end rounded-full border border-zinc-500 px-3 py-1 text-xs"
               >
                 닫기
@@ -193,7 +230,22 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
               전체 보기
             </button>
           </div>
-        ) : comparing ? (
+        ) : comparing && agentCompare ? (
+          <CompareView
+            key={`agent-${agentCompare.ids[0]}`}
+            photos={agentPhotos}
+            pinned={agentCompare.pinned}
+            candidate={agentCompare.current}
+            onCandidateChange={(i) => {
+              setAgentCompare((s) => s && { ...s, current: i });
+              ratings.flush();
+            }}
+            onPin={(i) => setAgentCompare((s) => s && { ...s, pinned: i })}
+            ratings={ratings}
+            keyboardEnabled={!sheetOpen && !justFinished}
+            onClose={closeCompare}
+          />
+        ) : comparing && pinned !== null ? (
           <CompareView
             key={listVersion}
             photos={shown}
@@ -203,7 +255,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
             onPin={setPinned}
             ratings={ratings}
             keyboardEnabled={!sheetOpen && !justFinished}
-            onClose={() => setPinned(null)}
+            onClose={closeCompare}
           />
         ) : mode === "filmstrip" ? (
           <Filmstrip
@@ -215,6 +267,11 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
             comments={comments}
             keyboardEnabled={!sheetOpen && !justFinished}
             onCompare={startCompare}
+            banner={
+              bannerCount > 0 && (
+                <SimilarBanner count={bannerCount} onCompare={startAgentCompare} onDismiss={similar.dismiss} />
+              )
+            }
           />
         ) : (
           <Grid

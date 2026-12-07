@@ -21,5 +21,6 @@ export type SharedAlbum = {
   title: string;
   five_star_limit: number;
   submitted_at: string | null;
+  similar_enabled: boolean; // 작가가 '유사 컷 찾기'를 켰는지
   photos: SharedPhoto[];
 };

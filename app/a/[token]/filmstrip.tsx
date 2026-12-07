@@ -19,9 +19,10 @@ type Props = {
   comments: CommentsApi;
   keyboardEnabled: boolean; // 확인 창이 떠 있으면 끈다
   onCompare: () => void; // 위아래 고정 비교 시작
+  banner?: React.ReactNode; // 유사 컷 배너 (지금 사진이 5점을 준 기준 사진일 때만)
 };
 
-export function Filmstrip({ photos, index, onIndexChange, ratings, comments, keyboardEnabled, onCompare }: Props) {
+export function Filmstrip({ photos, index, onIndexChange, ratings, comments, keyboardEnabled, onCompare, banner }: Props) {
   const viewerRef = useRef<SwipeViewerHandle>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const { notice, rate } = ratings;
@@ -137,6 +138,9 @@ export function Filmstrip({ photos, index, onIndexChange, ratings, comments, key
               : undefined
           }
         />
+
+        {/* 유사 컷 배너: 댓글을 남기거나 읽는 중에는 가리지 않게 숨긴다 */}
+        {banner && !commentMode && !draft && !openComment && banner}
 
         {/* 남길 곳을 고르는 중 */}
         {commentMode && (
