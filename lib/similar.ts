@@ -83,6 +83,17 @@ export function tasteInstruction(comments: string[]) {
   return `위 사진들은 같은 장면을 연달아 찍은 컷이다. 모델이 사진을 고르며 남긴 취향 댓글: ${quoted}. 이 취향에 가장 잘 맞는 사진은?`;
 }
 
+// 취향 댓글이 없을 때 모델에게 묻는 선택 기준 (완료 기준 4)
+export type PickBasis = "expression" | "composition";
+export const isPickBasis = (v: unknown): v is PickBasis => v === "expression" || v === "composition";
+
+// 모델이 고른 기준으로 묻는 문장
+export function basisInstruction(basis: PickBasis) {
+  return basis === "expression"
+    ? "위 사진들은 같은 장면을 연달아 찍은 컷이다. 모델은 표정을 기준으로 사진을 고르고 싶어 한다. 인물의 표정이 가장 자연스럽고 좋은 사진은?"
+    : "위 사진들은 같은 장면을 연달아 찍은 컷이다. 모델은 구도를 기준으로 사진을 고르고 싶어 한다. 인물의 위치와 여백, 배경과의 균형이 가장 좋은 사진은?";
+}
+
 // 후보 사진들을 한 요청에 넣고 '가장 잘 맞는 사진'을 고르게 해서 사진마다 확률을 받는다
 // 확률 차이가 작으면 null (순서를 바꿀 근거가 없음). 실패하면 오류를 던진다
 export async function rankCandidates(photos: NeighborPhoto[], instruction: string): Promise<Map<string, number> | null> {

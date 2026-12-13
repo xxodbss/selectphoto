@@ -11,7 +11,14 @@ import { filterLabel, matchesFilter, type RatingFilter } from "./rating-filter";
 import type { SharedAlbum } from "./types";
 import { useComments } from "./use-comments";
 import { useRatings, type RatingsApi } from "./use-ratings";
-import { SimilarPill, useSimilar, type SimilarFound } from "./use-similar";
+import {
+  AgentOrderNote,
+  SimilarPill,
+  useSimilar,
+  type PickBasis,
+  type SimilarFound,
+  type SimilarOrder,
+} from "./use-similar";
 import { setViewMode, useViewMode } from "./view-mode";
 
 export function SelectApp({ token, album }: { token: string; album: SharedAlbum }) {
@@ -24,12 +31,18 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [justFinished, setJustFinished] = useState(false);
   const [pinned, setPinned] = useState<number | null>(null); // 비교할 때 위에 고정한 사진
-  // 유사 컷 비교: ids = [기준 사진, 후보…], pinned·current는 ids 안의 위치, taste = 순서에 쓴 취향 댓글
+  // 유사 컷 비교: ids = [기준 사진, 후보…], pinned·current는 ids 안의 위치
+  // order·taste·basis = 에이전트가 무엇으로 순서를 정했는지, asking·failed = 모델이 고른 기준으로 다시 정하는 중·실패
   const [agentCompare, setAgentCompare] = useState<{
     ids: string[];
     pinned: number;
     current: number;
+    order: SimilarOrder;
     taste: string[];
+    basis: PickBasis | null;
+    asking: PickBasis | null;
+    failed: boolean;
+    version: number; // 순서가 바뀌면 비교 화면을 새로 그린다
   } | null>(null);
   // 필름스트립에서 5점을 새로 누르면 에이전트가 비슷한 컷을 찾는다 (별점은 언제나 모델이 직접)
   // 위아래 비교 중에 준 5점은 찾지 않는다 (이미 비교하는 중이라)
@@ -91,8 +104,49 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
   function openAgentCompare(baseId: string, found: SimilarFound) {
     const alive = found.ids.filter((id) => id !== baseId && photoById.has(id));
     if (alive.length === 0) return;
-    setAgentCompare({ ids: [baseId, ...alive], pinned: 0, current: 1, taste: found.taste });
+    setAgentCompare({
+      ids: [baseId, ...alive],
+      pinned: 0,
+      current: 1,
+      order: found.order,
+      taste: found.taste,
+      basis: found.basis,
+      asking: null,
+      failed: false,
+      version: 0,
+    });
     similar.clear();
+  }
+
+  // 비교 화면에서 기준(표정·구도)을 고르면: 서버가 저장하고 그 기준으로 정한 순서로 아래 줄을 다시 놓는다
+  async function answerBasis(basis: PickBasis) {
+    if (!agentCompare || agentCompare.asking) return;
+    const baseId = agentCompare.ids[0];
+    setAgentCompare((s) => s && { ...s, asking: basis, failed: false });
+    const found = await similar.rankBy(baseId, basis);
+    setAgentCompare((s) => {
+      if (!s || s.ids[0] !== baseId) return s; // 그새 닫았거나 다른 비교를 열었으면 버림
+      const alive = found ? found.ids.filter((id) => id !== baseId && photoById.has(id)) : [];
+      // AI 오류(순서도 기준도 없이 옴)나 인터넷 오류
+      if (!found || alive.length === 0 || (found.order === "similar" && !found.basis)) {
+        return { ...s, asking: null, failed: true };
+      }
+      // 위에 고정한 사진은 그대로, 아래는 맨 앞 후보부터
+      const ids = [baseId, ...alive];
+      const pinned = Math.max(0, ids.indexOf(s.ids[s.pinned]));
+      const current = ids.findIndex((_, i) => i > 0 && i !== pinned);
+      return {
+        ...s,
+        ids,
+        pinned,
+        current: current < 0 ? (pinned === 0 ? 1 : 0) : current,
+        order: found.order,
+        taste: found.taste,
+        basis: found.basis,
+        asking: null,
+        version: s.version + 1,
+      };
+    });
   }
 
   // 배너의 '비교하기'
@@ -240,11 +294,16 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
               )
             )}
           </header>
-          {/* 유사 컷 비교: 에이전트가 어떤 취향 댓글을 보고 순서를 정했는지 (길면 잘려도 앞부분 설명은 보이게) */}
-          {comparing && agentCompare && agentCompare.taste.length > 0 && (
-            <p className="truncate px-4 pb-1.5 text-xs text-zinc-400">
-              취향에 맞춘 순서 · ‘{agentCompare.taste.join("’, ‘")}’
-            </p>
+          {/* 유사 컷 비교: 에이전트가 무엇으로 순서를 정했는지, 취향 댓글이 없으면 기준 묻기 */}
+          {comparing && agentCompare && (
+            <AgentOrderNote
+              order={agentCompare.order}
+              taste={agentCompare.taste}
+              basis={agentCompare.basis}
+              asking={agentCompare.asking}
+              failed={agentCompare.failed}
+              onAnswer={answerBasis}
+            />
           )}
           {pageScroll && (
             <FilterChips
@@ -272,7 +331,7 @@ export function SelectApp({ token, album }: { token: string; album: SharedAlbum 
           </div>
         ) : comparing && agentCompare ? (
           <CompareView
-            key={`agent-${agentCompare.ids[0]}`}
+            key={`agent-${agentCompare.ids[0]}-${agentCompare.version}`}
             photos={agentPhotos}
             pinned={agentCompare.pinned}
             candidate={agentCompare.current}

@@ -5,8 +5,44 @@ import { useRef, useState } from "react";
 // 무엇으로 찾기 시작했는지: rating = 5점을 누름(찾으면 배너), button = AI 비교 버튼(찾으면 바로 비교 화면)
 export type SimilarVia = "rating" | "button";
 
-// 에이전트가 찾은 후보: ids = 보여줄 순서대로, taste = 순서를 정할 때 쓴 취향 댓글 (안 썼으면 빈 배열)
-export type SimilarFound = { ids: string[]; taste: string[] };
+// 취향 댓글이 없을 때 모델에게 묻는 선택 기준 (서버 lib/similar.ts와 같음)
+export type PickBasis = "expression" | "composition";
+const BASIS_LABEL: Record<PickBasis, string> = { expression: "표정", composition: "구도" };
+const BASIS_GOOD: Record<PickBasis, string> = { expression: "표정이 좋은", composition: "구도가 좋은" };
+
+// 후보 순서를 무엇으로 정했는지: taste = 취향 댓글, basis = 모델이 고른 기준, ask = 기준을 물어야 함, similar = 비슷한 순서 그대로
+export type SimilarOrder = "similar" | "taste" | "basis" | "ask";
+
+// 에이전트가 찾은 후보: ids = 보여줄 순서대로, taste = 순서에 쓴 취향 댓글, basis = 순서에 쓴 기준
+export type SimilarFound = { ids: string[]; order: SimilarOrder; taste: string[]; basis: PickBasis | null };
+
+type SimilarReply = {
+  status?: string;
+  candidates?: { id: string }[];
+  order?: SimilarOrder;
+  taste?: string[];
+  basis?: PickBasis | null;
+};
+
+// 서버에 묻기 (basis를 보내면 앨범에 저장하고 그 기준으로 순서를 정해 준다). 인터넷 오류면 null
+async function askServer(token: string, photoId: string, basis?: PickBasis): Promise<SimilarReply | null> {
+  try {
+    const r = await fetch("/api/similar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, photoId, basis }),
+    });
+    return await r.json();
+  } catch {
+    return null;
+  }
+}
+
+function toFound(json: SimilarReply | null): SimilarFound | null {
+  const ids = (json?.candidates ?? []).map((c) => c.id);
+  if (json?.status !== "found" || ids.length === 0) return null;
+  return { ids, order: json.order ?? "similar", taste: json.taste ?? [], basis: json.basis ?? null };
+}
 
 // 기준 사진에 대한 에이전트 진행 상황
 // checking: 찾는 중 / found: 후보 있음 / none: 후보 없음 / error: AI·인터넷 오류 (none·error는 잠깐 보여주고 사라짐)
@@ -36,21 +72,10 @@ export function useSimilar(token: string, enabled: boolean) {
     clearTimeout(noticeTimer.current);
     const my = ++seq.current;
     setState({ baseId: photoId, via, phase: "checking" });
-    let json: { status?: string; candidates?: { id: string }[]; taste?: string[] } | null = null;
-    try {
-      const r = await fetch("/api/similar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, photoId }),
-      });
-      json = await r.json();
-    } catch {
-      // 인터넷 오류: 아래에서 '찾을 수 없어요'
-    }
+    const json = await askServer(token, photoId); // 인터넷 오류면 null → 아래에서 '찾을 수 없어요'
     if (seq.current !== my) return null;
-    const ids = (json?.candidates ?? []).map((c) => c.id);
-    if (json?.status === "found" && ids.length > 0) {
-      const found = { ids, taste: json.taste ?? [] };
+    const found = toFound(json);
+    if (found) {
       if (via === "button") {
         setState(null);
         return found;
@@ -65,7 +90,73 @@ export function useSimilar(token: string, enabled: boolean) {
     return null;
   }
 
-  return { state, check, clear };
+  // 비교 화면에서 모델이 기준(표정·구도)을 고르면: 저장하고 그 기준으로 정한 후보 순서를 받는다. 실패하면 null
+  async function rankBy(photoId: string, basis: PickBasis): Promise<SimilarFound | null> {
+    return toFound(await askServer(token, photoId, basis));
+  }
+
+  return { state, check, clear, rankBy };
+}
+
+// 유사 컷 비교 화면 위의 한 줄: 에이전트가 무엇으로 순서를 정했는지, 또는 기준 묻기
+export function AgentOrderNote({
+  order,
+  taste,
+  basis,
+  asking,
+  failed,
+  onAnswer,
+}: {
+  order: SimilarOrder;
+  taste: string[];
+  basis: PickBasis | null;
+  asking: PickBasis | null; // 모델이 고른 기준으로 정하는 중
+  failed: boolean;
+  onAnswer: (basis: PickBasis) => void;
+}) {
+  const line = "px-4 pb-1.5 text-xs text-zinc-400";
+  if (asking) {
+    return (
+      <p className={`flex items-center gap-2 ${line}`}>
+        <span
+          aria-hidden
+          className="h-3 w-3 animate-spin rounded-full border-2 border-zinc-500 border-t-zinc-100"
+        />
+        {BASIS_GOOD[asking]} 순서로 정하는 중…
+      </p>
+    );
+  }
+  if (failed) return <p className={line}>지금은 순서를 정할 수 없어요</p>;
+  if (order === "ask") {
+    // 취향 댓글이 없어서 무엇을 먼저 보여줄지 모를 때 (완료 기준 4)
+    return (
+      <div className="flex items-center gap-2 px-4 pb-2 text-xs">
+        <span className="min-w-0 flex-1 truncate text-zinc-300">어떤 사진을 먼저 볼까요?</span>
+        {(["expression", "composition"] as const).map((b) => (
+          <button
+            key={b}
+            type="button"
+            onClick={() => onAnswer(b)}
+            className="flex-none rounded-full bg-zinc-100 px-3 py-1.5 font-semibold text-zinc-900"
+          >
+            {BASIS_GOOD[b]} 순
+          </button>
+        ))}
+      </div>
+    );
+  }
+  // 에이전트가 어떤 취향 댓글을 보고 순서를 정했는지 (길면 잘려도 앞부분 설명은 보이게)
+  if (order === "taste" && taste.length > 0) {
+    return <p className={`truncate ${line}`}>취향에 맞춘 순서 · ‘{taste.join("’, ‘")}’</p>;
+  }
+  if (order === "basis" && basis) {
+    return <p className={line}>{BASIS_GOOD[basis]} 순서</p>;
+  }
+  // 기준으로 물었지만 사진끼리 차이가 작아 순서를 안 바꿈
+  if (basis) {
+    return <p className={line}>{BASIS_LABEL[basis]} 차이가 거의 없어 비슷한 순서 그대로예요</p>;
+  }
+  return null;
 }
 
 // 사진 아래쪽 알약: 찾는 중 → 유사 컷 N장 발견 · 비교하기 / 비슷한 컷이 없어요 / 지금은 찾을 수 없어요
